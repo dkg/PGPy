@@ -1126,6 +1126,17 @@ class PGPMessage(Armorable):
         return "MESSAGE"
 
     @property
+    def signed_text(self):
+        """The cleartext as it is signed and verified (RFC 9580, section 7.1):
+        trailing spaces and tabs are removed from each line, line endings become <CR><LF>,
+        and <CR>s at the very end belong to the line ending before the signature."""
+        text = self.message
+        if self.type != 'cleartext':
+            return text
+        text = text.rstrip('\r')
+        return '\r\n'.join(line.rstrip(' \t') for line in re.split(r'\r\n|\n', text))
+
+    @property
     def message(self) -> Union[str, bytes, SKEData, IntegrityProtectedSKEData]:
         """The message contents"""
         if isinstance(self._message, (str, bytes, bytearray)):
@@ -1519,6 +1530,8 @@ class PGPMessage(Armorable):
             cleartext = unarmored['cleartext']
             if not isinstance(cleartext, str):
                 raise TypeError(f"Expected cleartext to be str, not {type(cleartext)}")
+            if cleartext.endswith('\r'):
+                cleartext = cleartext[:-1]
             self |= self.dash_unescape(cleartext)
             while len(data) > 0:
                 pkt = Packet(data)  # type: ignore[abstract]
@@ -2385,8 +2398,10 @@ class PGPKey(Armorable, ParentRef):
         if isinstance(subject, PGPMessage):
             if subject.type == 'cleartext':
                 sig_type = SignatureType.CanonicalDocument
+                subject = subject.signed_text
 
-            subject = subject.message
+            else:
+                subject = subject.message
 
         sig = PGPSignature.new(sig_type, self.key_algorithm, hash_algo, self.fingerprint, created=prefs.pop('created', None))
 
@@ -2868,7 +2883,7 @@ class PGPKey(Armorable, ParentRef):
                 if not isinstance(subject.message, (str, bytes, bytearray)):
                     raise TypeError("Cannot verify encrypted message without decrypting it first")
                 for sig in _filter_sigs(subject.signatures):
-                    sspairs.append((sig, subject.message))
+                    sspairs.append((sig, subject.signed_text if subject.type == 'cleartext' else subject.message))
 
             if isinstance(subject, (PGPUID, PGPKey)):
                 sspairs += [ (sig, subject) for sig in _filter_sigs(subject.__sig__) ]

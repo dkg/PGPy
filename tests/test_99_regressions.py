@@ -604,3 +604,122 @@ n1hJ4Wx1aFL7WuPz/wj69MxPLh3nrG6i4iw=
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         pubkey.encrypt(msg)
+
+
+# RFC 9580, section 7.1: trailing spaces and tabs are removed from each line
+# before signing or verifying a cleartext signed message, and the line ending
+# before -----BEGIN PGP SIGNATURE----- is not part of the signed text.
+# The certificate and the four messages were made by GnuPG 2.4.4.
+cleartext_rfc9580_cert = (
+    '-----BEGIN PGP PUBLIC KEY BLOCK-----\n'
+    '\n'
+    'mDMEaxn9ARYJKwYBBAHaRw8BAQdA4k7f6qpVotlAh1y6GQ9Y84sr/H1ez5wL6umO\n'
+    'wPtckh20F1Rlc3QgPHRlc3RAZXhhbXBsZS5vcmc+iJMEExYKADsWIQRBoSZgursJ\n'
+    '0yaZOYal5iW/hyEKPgUCaxn9AQIbAwULCQgHAgIiAgYVCgkICwIEFgIDAQIeBwIX\n'
+    'gAAKCRCl5iW/hyEKPsPGAQCddNeJPthtpEhcvTGxK9olQGmGhlN4EOVfJVAc1aPK\n'
+    'jAD/T/xczb9jxrDuBSv3Ehyy3uz6KBzf9mAFruplFvZ2www=\n'
+    '=/lNT\n'
+    '-----END PGP PUBLIC KEY BLOCK-----\n')
+
+cleartext_rfc9580_messages = {
+    'spaces': (
+        '-----BEGIN PGP SIGNED MESSAGE-----\n'
+        'Hash: SHA512\n'
+        '\n'
+        'first line  \n'
+        'second line\t\n'
+        '-----BEGIN PGP SIGNATURE-----\n'
+        '\n'
+        'iHUEARYKAB0WIQRBoSZgursJ0yaZOYal5iW/hyEKPgUCaxn9AQAKCRCl5iW/hyEK\n'
+        'PlrZAQCSEPBza1dZvhKFM3zJuWf0v43yxRBg1Lcu6mwMGET1VwEAqh/umXZqtDvl\n'
+        '2OvOP5E0bt5wMkypvM+OwzHjAIEE0QM=\n'
+        '=fVjG\n'
+        '-----END PGP SIGNATURE-----\n'),
+    'crlf': (
+        '-----BEGIN PGP SIGNED MESSAGE-----\n'
+        'Hash: SHA512\n'
+        '\n'
+        'first line\r\n'
+        'second line\r\n'
+        '-----BEGIN PGP SIGNATURE-----\n'
+        '\n'
+        'iHUEARYKAB0WIQRBoSZgursJ0yaZOYal5iW/hyEKPgUCaxn9AQAKCRCl5iW/hyEK\n'
+        'PlrZAQCSEPBza1dZvhKFM3zJuWf0v43yxRBg1Lcu6mwMGET1VwEAqh/umXZqtDvl\n'
+        '2OvOP5E0bt5wMkypvM+OwzHjAIEE0QM=\n'
+        '=fVjG\n'
+        '-----END PGP SIGNATURE-----\n'),
+    'cr': (
+        '-----BEGIN PGP SIGNED MESSAGE-----\n'
+        'Hash: SHA512\n'
+        '\n'
+        'test\r'
+        'message\r\n'
+        '-----BEGIN PGP SIGNATURE-----\n'
+        '\n'
+        'iHUEARYKAB0WIQRBoSZgursJ0yaZOYal5iW/hyEKPgUCaxn9AQAKCRCl5iW/hyEK\n'
+        'PmHkAQDZaPntbj263cHjyiZpdFtcKvzqrLeGVAArdcYQ7LsbHwD+P8FOjLiUgwL7\n'
+        'ALdWK1t+UkX06Gy9KbMa3noN3DVshAY=\n'
+        '=gxdK\n'
+        '-----END PGP SIGNATURE-----\n'),
+    'two-cr': (
+        '-----BEGIN PGP SIGNED MESSAGE-----\n'
+        'Hash: SHA512\n'
+        '\n'
+        'x\r'
+        '\r\n'
+        '-----BEGIN PGP SIGNATURE-----\n'
+        '\n'
+        'iHUEARYKAB0WIQRBoSZgursJ0yaZOYal5iW/hyEKPgUCaxoGewAKCRCl5iW/hyEK\n'
+        'PmiTAP9Qn7hWkUasYQ2DxlozzszBU4BFHPpoXY9HBY8M2x22XAD/UUpJPZWso4QX\n'
+        'RpO6YrII4O2QoAEeA3c5kjt/64wibgs=\n'
+        '=nYqV\n'
+        '-----END PGP SIGNATURE-----\n'),
+}
+# the text as PGPy reads it back: the line ending before the signature line,
+# including its CR, is not part of it
+cleartext_rfc9580_read = {
+    'spaces': 'first line  \nsecond line\t',
+    'crlf': 'first line\r\nsecond line',
+    'cr': 'test\rmessage',
+    'two-cr': 'x\r',
+}
+cleartext_rfc9580_texts = {
+    'spaces': 'first line  \nsecond line\t\n',
+    'crlf': 'first line\r\nsecond line\r\n',
+    'cr': 'test\rmessage\r',
+    'two-cr': 'x\r\r',
+    'two-cr-lf': 'x\r\r\n',
+}
+
+
+@pytest.mark.regression(issue=463)
+@pytest.mark.parametrize('name', sorted(cleartext_rfc9580_messages))
+def test_verify_cleartext_whitespace_and_line_endings(name):
+    from pgpy import PGPMessage
+    cert, _ = PGPKey.from_blob(cleartext_rfc9580_cert)
+    message = PGPMessage.from_blob(cleartext_rfc9580_messages[name])
+    assert message.message == cleartext_rfc9580_read[name]
+    assert cert.verify(message)
+
+
+@pytest.mark.regression(issue=463)
+@pytest.mark.parametrize('name', sorted(cleartext_rfc9580_texts))
+def test_sign_cleartext_whitespace_and_line_endings(name):
+    from pgpy import PGPMessage
+    from pgpy.constants import EllipticCurveOID, PubKeyAlgorithm
+    from pgpy.constants import KeyFlags, HashAlgorithm
+    from pgpy import PGPUID
+    key = PGPKey.new(PubKeyAlgorithm.EdDSA, EllipticCurveOID.Ed25519)
+    key.add_uid(PGPUID.new('Test', email='test@example.org'),
+                usage={KeyFlags.Sign}, hashes=[HashAlgorithm.SHA256])
+    message = PGPMessage.new(cleartext_rfc9580_texts[name], cleartext=True)
+    message |= key.sign(message)
+    # the signature covers the text with trailing whitespace removed and
+    # with <CR><LF> line endings, as a reader of the cleartext computes it
+    text = cleartext_rfc9580_texts[name]
+    # CRs at the very end belong to the line ending before the signature line
+    text = text.rstrip('\r')
+    signed = '\r\n'.join(line.rstrip(' \t') for line in text.replace('\r\n', '\n').split('\n'))
+    assert key.pubkey.verify(signed, message.signatures[0])
+    # and it still verifies after a round trip through the armor
+    assert key.pubkey.verify(PGPMessage.from_blob(str(message)))
